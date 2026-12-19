@@ -307,7 +307,9 @@ async function createPdf(document: ExportDocument) {
             const family = /times|georgia|cambria/i.test(run.fontFamily ?? "") ? "Times" : "Helvetica";
             const font = family === "Times" ? (run.bold ? run.italic ? "Times-BoldItalic" : "Times-Bold" : run.italic ? "Times-Italic" : "Times-Roman") : (run.bold ? run.italic ? "Helvetica-BoldOblique" : "Helvetica-Bold" : run.italic ? "Helvetica-Oblique" : "Helvetica");
             const indent = 12 + (paragraph.indent ?? 0);
-            pdf.font(font).fontSize(run.fontSize ?? 10).fillColor(run.color ?? "#202a27").text(run.text, left + indent, pdf.y, { width: right - left - indent, align: paragraph.alignment, underline: run.underline });
+            const printableText = run.text.replace(/[\u0000-\u001f\u007f-\u009f\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/gu, " ").replace(/\s+/g, " ");
+            if (!printableText.trim()) continue;
+            pdf.font(font).fontSize(run.fontSize ?? 10).fillColor(run.color ?? "#202a27").text(printableText, left + indent, pdf.y, { width: right - left - indent, align: paragraph.alignment, underline: run.underline });
           }
         }
         pdf.moveDown(0.3);
