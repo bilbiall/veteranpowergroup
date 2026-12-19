@@ -16,10 +16,11 @@ export type LetterTextRun = {
 export type LetterParagraph = {
   runs: LetterTextRun[];
   alignment: LetterTextAlignment;
+  indent?: number;
 };
 
 type InlineStyle = Omit<LetterTextRun, "text">;
-type StackEntry = { tag: string; style: InlineStyle; alignment: LetterTextAlignment; skip: boolean };
+type StackEntry = { tag: string; style: InlineStyle; alignment: LetterTextAlignment; skip: boolean; indent?: number };
 
 const blockTags = new Set(["p", "div", "li", "h1", "h2", "h3", "blockquote"]);
 const voidTags = new Set(["br", "img", "hr", "meta", "link", "input"]);
@@ -123,7 +124,8 @@ export function parseLetterHtml(html: string): LetterParagraph[] {
   const currentStyle = () => stack.at(-1)?.style ?? {};
   const currentAlignment = () => [...stack].reverse().find((entry) => blockTags.has(entry.tag))?.alignment ?? "left";
   const flush = (allowBlank = false) => {
-    if (runs.length || allowBlank) paragraphs.push({ runs, alignment: currentAlignment() });
+    const indent = stack.reduce((total, entry) => total + (entry.indent ?? 0), 0);
+    if (runs.length || allowBlank) paragraphs.push({ runs, alignment: currentAlignment(), ...(indent ? { indent } : {}) });
     runs = [];
   };
 
@@ -154,7 +156,9 @@ export function parseLetterHtml(html: string): LetterParagraph[] {
       if (blockTags.has(tag) && !skipped && runs.length) flush();
       const style = applyStyle(currentStyle(), tag, attributes);
       const alignment = readAlignment(tag, attributes, parentAlignment);
-      if (!voidTags.has(tag) && !/\/\s*>$/.test(token)) stack.push({ tag, style, alignment, skip: skipped });
+      const margin = attributes.style?.match(/(?:^|;)\s*margin-left\s*:\s*([\d.]+)(px|pt|em|rem)/i);
+      const indent = margin ? Math.min(300, Number(margin[1]) * (margin[2] === "px" ? 0.75 : /em/i.test(margin[2]) ? 12 : 1)) : tag === "blockquote" ? 24 : 0;
+      if (!voidTags.has(tag) && !/\/\s*>$/.test(token)) stack.push({ tag, style, alignment, skip: skipped, indent });
       if (tag === "br" && !skipped) flush(true);
       continue;
     }

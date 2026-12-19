@@ -9,6 +9,7 @@ export const runtime = "nodejs";
 const requestSchema = z.object({
   content: z.string().max(12_000_000),
   format: z.enum(["docx", "pdf"]),
+  paper: z.enum(["A4", "A2", "LETTER"]).default("A4"),
 });
 
 const contentTypes: Record<LetterheadFormat, string> = {
@@ -45,7 +46,7 @@ export async function POST(request: Request) {
     email: company?.email ?? "",
     phone: company?.phone ?? "",
     taxInformation: company?.taxInformation ?? "",
-  });
+  }, parsed.data.paper);
 
   return new Response(Uint8Array.from(content), {
     headers: {

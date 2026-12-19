@@ -60,6 +60,8 @@ const customerSelectionFields = {
 const customerSelectionSchema = z.object(customerSelectionFields);
 const quotationSchema = z.object({
   ...customerSelectionFields,
+  quoteBody: z.string().optional(),
+  preparedBy: z.string().trim().max(160).optional(),
   terms: z.string().trim().max(8000).optional(),
 }).refine((value) => value.customerId === "__new__" ? Boolean(value.newCustomerName && value.newCustomerName.length >= 2) : Boolean(value.customerId));
 const standaloneInvoiceSchema = z.object({
@@ -88,7 +90,7 @@ const receiptCreateSchema = z.object({ sourceDocumentId: z.string().optional(), 
   }
 });
 const receiptEditSchema = z.object({ documentId: z.string().min(1), ...customerSelectionFields, terms: z.string().trim().max(8000).optional(), amount: z.coerce.number().positive().max(100000000), method: z.enum(["CASH", "CARD", "BANK_TRANSFER", "MOBILE_MONEY"]), reference: z.string().trim().max(120).optional() });
-const documentLineSchema = z.object({ itemId: z.string().optional(), description: z.string().trim().min(2).max(250), quantity: z.coerce.number().positive().max(100000), unitPrice: z.coerce.number().nonnegative().max(100000000), discount: z.coerce.number().nonnegative().max(100000000), taxRate: z.coerce.number().nonnegative().max(100) });
+const documentLineSchema = z.object({ itemId: z.string().optional(), warranty: z.string().max(2000).optional(), description: z.string().trim().min(2).max(250), quantity: z.coerce.number().positive().max(100000), unitPrice: z.coerce.number().nonnegative().max(100000000), discount: z.coerce.number().nonnegative().max(100000000), taxRate: z.coerce.number().nonnegative().max(100) });
 
 function parseLineItems(formData: FormData, prefix = "") {
   const fieldName = (name: string) => prefix ? `${prefix}${name[0].toUpperCase()}${name.slice(1)}` : name;
@@ -98,6 +100,7 @@ function parseLineItems(formData: FormData, prefix = "") {
   const unitPrices = formData.getAll(fieldName("unitPrice"));
   const discounts = formData.getAll(fieldName("discount"));
   const taxRates = formData.getAll(fieldName("taxRate"));
+  const warranties = formData.getAll(fieldName("warranty"));
   const fields = [itemIds, descriptions, quantities, unitPrices, discounts, taxRates];
   if (!itemIds.length || itemIds.length > 100 || fields.some((values) => values.length !== itemIds.length)) return null;
   const rows = itemIds.map((itemId, index) => documentLineSchema.safeParse({
@@ -107,6 +110,7 @@ function parseLineItems(formData: FormData, prefix = "") {
     unitPrice: unitPrices[index],
     discount: discounts[index],
     taxRate: taxRates[index],
+    warranty: prefix === "receipt" ? String(warranties[index] ?? "").trim() || undefined : undefined,
   }));
   if (rows.some((row) => !row.success || row.data.discount > row.data.quantity * row.data.unitPrice)) return null;
   return rows.map((row, sortOrder) => {
@@ -317,7 +321,7 @@ export async function createQuotation(formData: FormData) {
     const document = await tx.document.create({
       data: {
         number, type: "QUOTATION", quotationStatus: "SENT", subtotal, tax, total,
-        currency: "KES", terms: parsed.data.terms || defaultTermsForDocument("QUOTATION"),
+        currency: "KES", terms: parsed.data.terms || defaultTermsForDocument("QUOTATION"), quoteBody: parsed.data.quoteBody || null, preparedBy: parsed.data.preparedBy || null,
         customerId: customer.customer.id, ownerId: owner.id, companyId: 1, sequenceYear: year, sequenceValue,
         items: { create: rows.map((row) => { const item = { ...row }; delete item.itemId; return item; }) },
       },
@@ -632,9 +636,9 @@ export async function updateReceiptDetails(formData: FormData) {
     else await tx.payment.create({ data: { ...paymentData, documentId: receipt.sourceDocument?.id ?? null, receiptId: receipt.id } });
     for (const row of calculatedRows) {
       if (row.itemId) {
-        await tx.documentItem.update({ where: { id: row.itemId }, data: { description: row.description, quantity: row.quantity, unitPrice: row.unitPrice, discount: row.discount, taxRate: row.taxRate, amount: row.amount, taxAmount: row.taxAmount, total: row.total, sortOrder: row.sortOrder } });
+        await tx.documentItem.update({ where: { id: row.itemId }, data: { description: row.description, warranty: row.warranty, quantity: row.quantity, unitPrice: row.unitPrice, discount: row.discount, taxRate: row.taxRate, amount: row.amount, taxAmount: row.taxAmount, total: row.total, sortOrder: row.sortOrder } });
       } else {
-        await tx.documentItem.create({ data: { documentId: receipt.id, description: row.description, quantity: row.quantity, unitPrice: row.unitPrice, discount: row.discount, taxRate: row.taxRate, amount: row.amount, taxAmount: row.taxAmount, total: row.total, sortOrder: row.sortOrder } });
+        await tx.documentItem.create({ data: { documentId: receipt.id, description: row.description, warranty: row.warranty, quantity: row.quantity, unitPrice: row.unitPrice, discount: row.discount, taxRate: row.taxRate, amount: row.amount, taxAmount: row.taxAmount, total: row.total, sortOrder: row.sortOrder } });
       }
     }
     const removedItemIds = receipt.items.filter((item) => !submittedItemIds.includes(item.id)).map((item) => item.id);
@@ -668,6 +672,8 @@ export async function updateQuotationOrInvoice(formData: FormData) {
     newCustomerPhone: formData.get("newCustomerPhone") ?? undefined,
   });
   const terms = String(formData.get("terms") ?? "").trim();
+  const quoteBody = String(formData.get("quoteBody") ?? "");
+  const preparedBy = String(formData.get("preparedBy") ?? "").trim().slice(0, 160);
   const itemIds = formData.getAll("itemId").map(String);
   const descriptions = formData.getAll("description");
   const quantities = formData.getAll("quantity");
@@ -744,7 +750,7 @@ export async function updateQuotationOrInvoice(formData: FormData) {
       }
     }
 
-    await tx.document.update({ where: { id: document.id }, data: { customerId: selectedCustomer.customer.id, terms: terms || defaultTermsForDocument(document.type), subtotal, tax, total: Math.round((subtotal + tax) * 100) / 100 } });
+    await tx.document.update({ where: { id: document.id }, data: { ...(document.type === "QUOTATION" ? { quoteBody: quoteBody || null, preparedBy: preparedBy || null } : {}), customerId: selectedCustomer.customer.id, terms: terms || defaultTermsForDocument(document.type), subtotal, tax, total: Math.round((subtotal + tax) * 100) / 100 } });
     return { status: "updated" as const, createdCustomer: selectedCustomer.created ? selectedCustomer.customer : null };
   });
   if (result.status === "invalid") redirect(`${path}?edit=invalid`);

@@ -191,6 +191,8 @@ model Document {
   tax      Float @default(0)
   total    Float @default(0)
   terms    String?
+  quoteBody String?
+  preparedBy String?
   currency Currency @default(KES)
 
   customerId       String
@@ -230,6 +232,7 @@ model DocumentItem {
 
   documentId  String
   description String
+  warranty    String?
 
   quantity  Float @default(1)
   unitPrice Float @default(0)

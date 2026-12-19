@@ -32,6 +32,7 @@ import {
 import { companyKraPin, visibleDocumentPaymentDetails } from "@/lib/document-payment-details";
 import { RECEIPT_WARRANTY_HEADING, resolveDocumentTerms } from "@/lib/document-terms";
 import { documentFooterText } from "@/lib/document-footer";
+import { parseLetterHtml } from "@/lib/letter-rich-text";
 
 export type ExportFormat = "docx" | "xlsx" | "pdf";
 
@@ -84,14 +85,15 @@ async function createWordDocument(document: ExportDocument) {
   const company = document.company.profile;
   const companyContact = [company?.email, company?.phone].filter((value): value is string => Boolean(value));
   const rows = [
-    new TableRow({ tableHeader: true, children: ["Description", "Qty", `Unit price (${document.currency})`, `Discount (${document.currency})`, `Tax (${document.currency})`, `Total (${document.currency})`].map((value) => wordCell(value, true)) }),
-    ...document.items.map((item) => new TableRow({ children: [
+    new TableRow({ tableHeader: true, children: ["Description", "Qty", `Unit price (${document.currency})`, `Discount (${document.currency})`, `Tax (${document.currency})`, "Total", document.type === "RECEIPT" ? "Warranty" : "Cumulative total"].map((value) => wordCell(value, true)) }),
+    ...document.items.map((item, index) => new TableRow({ cantSplit: true, children: [
       wordCell(item.description),
       wordCell(formatDocumentNumber(item.quantity)),
       wordCell(formatDocumentCurrency(item.unitPrice, document.currency)),
       wordCell(formatDocumentCurrency(item.discount, document.currency)),
       wordCell(formatDocumentCurrency(item.taxAmount, document.currency)),
       wordCell(formatDocumentCurrency(item.total, document.currency)),
+      wordCell(document.type === "RECEIPT" ? item.warranty ?? "" : formatDocumentCurrency(document.items.slice(0, index + 1).reduce((sum, row) => sum + row.total, 0), document.currency)),
     ] })),
   ];
   const section = [
@@ -107,6 +109,10 @@ async function createWordDocument(document: ExportDocument) {
     ...(document.customer.company ? [new Paragraph(document.customer.company)] : []),
     ...([document.customer.address, document.customer.email, document.customer.phone].filter(Boolean).map((value) => new Paragraph(value!))),
     ...relatedDocumentLines(document).map((line) => new Paragraph(line)),
+    ...(document.type === "QUOTATION" ? [
+      ...parseLetterHtml(document.quoteBody ?? "").map((paragraph) => new Paragraph({ alignment: ({ left: AlignmentType.LEFT, center: AlignmentType.CENTER, right: AlignmentType.RIGHT, justify: AlignmentType.JUSTIFIED })[paragraph.alignment], indent: { left: 240 + (paragraph.indent ?? 0) * 20 }, children: paragraph.runs.map((run) => run.imageData ? new ImageRun({ type: run.imageData.startsWith("data:image/png") ? "png" : run.imageData.startsWith("data:image/gif") ? "gif" : "jpg", data: Buffer.from(run.imageData.split(",")[1], "base64"), transformation: { width: run.imageWidth ?? 300, height: run.imageHeight ?? 150 } }) : new TextRun({ text: run.text, bold: run.bold, italics: run.italic, underline: run.underline ? {} : undefined, font: run.fontFamily, size: run.fontSize ? Math.round(run.fontSize * 2) : undefined, color: run.color?.replace(/^#/, "") })) })),
+      new Paragraph({ text: `Prepared By: ${document.preparedBy ?? ""}`, alignment: AlignmentType.RIGHT }),
+    ] : []),
     new Paragraph({ text: "Items", heading: HeadingLevel.HEADING_3, spacing: { before: 260, after: 100 } }),
     new Table({
       rows,
@@ -276,15 +282,33 @@ async function createPdf(document: ExportDocument) {
     for (const detail of [document.customer.address, document.customer.email, document.customer.phone]) if (detail) pdf.text(detail);
     relatedDocumentLines(document).forEach((line) => pdf.text(line));
     pdf.moveDown(1.2);
+    if (document.type === "QUOTATION") {
+      for (const paragraph of parseLetterHtml(document.quoteBody ?? "")) {
+        for (const run of paragraph.runs) {
+          if (run.imageData) {
+            try { pdf.image(Buffer.from(run.imageData.split(",")[1], "base64"), left + 12, pdf.y, { fit: [300, 180] }); pdf.moveDown(3); } catch { /* Unsupported image format */ }
+          } else {
+            const family = /times|georgia|cambria/i.test(run.fontFamily ?? "") ? "Times" : "Helvetica";
+            const font = family === "Times" ? (run.bold ? run.italic ? "Times-BoldItalic" : "Times-Bold" : run.italic ? "Times-Italic" : "Times-Roman") : (run.bold ? run.italic ? "Helvetica-BoldOblique" : "Helvetica-Bold" : run.italic ? "Helvetica-Oblique" : "Helvetica");
+            const indent = 12 + (paragraph.indent ?? 0);
+            pdf.font(font).fontSize(run.fontSize ?? 10).fillColor(run.color ?? "#202a27").text(run.text, left + indent, pdf.y, { width: right - left - indent, align: paragraph.alignment, underline: run.underline });
+          }
+        }
+        pdf.moveDown(0.3);
+      }
+      pdf.font("Helvetica-Bold").fontSize(10).text(`Prepared By: ${document.preparedBy ?? ""}`, left, pdf.y, { width: right - left, align: "right" });
+      pdf.moveDown(0.8);
+    }
 
     const tableWidth = right - left;
     const columns = [
-      { title: "DESCRIPTION", x: left, width: 178, align: "left" as const },
-      { title: "QTY", x: 226, width: 44, align: "right" as const },
-      { title: `UNIT (${document.currency})`, x: 270, width: 70, align: "right" as const },
-      { title: `DISCOUNT (${document.currency})`, x: 340, width: 70, align: "right" as const },
-      { title: `TAX (${document.currency})`, x: 410, width: 68, align: "right" as const },
-      { title: `TOTAL (${document.currency})`, x: 478, width: right - 478, align: "right" as const },
+      { title: "DESCRIPTION", x: left, width: 143, align: "left" as const },
+      { title: "QTY", x: 191, width: 36, align: "right" as const },
+      { title: `UNIT (${document.currency})`, x: 227, width: 61, align: "right" as const },
+      { title: "DISCOUNT", x: 288, width: 61, align: "right" as const },
+      { title: "TAX", x: 349, width: 50, align: "right" as const },
+      { title: "TOTAL", x: 399, width: 65, align: "right" as const },
+      { title: document.type === "RECEIPT" ? "WARRANTY" : "CUM. TOTAL", x: 464, width: right - 464, align: "right" as const },
     ];
     const columnEdges = [left, ...columns.slice(1).map((column) => column.x), right];
     const drawGrid = (y: number, height: number) => {
@@ -305,9 +329,13 @@ async function createPdf(document: ExportDocument) {
     drawHeader();
     for (let index = 0; index < document.items.length; index += 1) {
       const item = document.items[index];
+      pdf.font("Helvetica").fontSize(9);
       const descriptionHeight = pdf.heightOfString(item.description, { width: columns[0].width - 12 });
-      const rowHeight = Math.max(28, descriptionHeight + 12);
-      if (pdf.y + rowHeight > pageBottom) {
+      const warrantyHeight = document.type === "RECEIPT" ? pdf.heightOfString(item.warranty ?? "", { width: columns[6].width - 10 }) : 0;
+      const rowHeight = Math.max(28, descriptionHeight + 12, warrantyHeight + 12);
+      const remainingRows = document.items.length - index;
+      const reserve = remainingRows <= 2 ? 145 + (remainingRows - 1) * 28 : 0;
+      if (pdf.y + rowHeight + reserve > pageBottom) {
         pdf.addPage();
         drawHeader();
       }
@@ -320,6 +348,7 @@ async function createPdf(document: ExportDocument) {
         formatDocumentNumber(item.discount),
         formatDocumentNumber(item.taxAmount),
         formatDocumentNumber(item.total),
+        document.type === "RECEIPT" ? item.warranty ?? "" : formatDocumentNumber(document.items.slice(0, index + 1).reduce((sum, row) => sum + row.total, 0)),
       ];
       columns.forEach((column, columnIndex) => pdf.text(values[columnIndex], column.x + 5, y + 6, { width: column.width - 10, align: column.align }));
       drawGrid(y, rowHeight);

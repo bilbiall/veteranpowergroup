@@ -9,6 +9,7 @@ type LineItem = {
   unitPrice: number;
   discount: number;
   taxRate: number;
+  warranty?: string | null;
 };
 
 type Props = {
@@ -59,7 +60,24 @@ function addDocumentRow(tbody: HTMLTableSectionElement, item?: LineItem, fieldPr
     }
     row.append(cell);
   }
+  if (fieldPrefix === "receipt") {
+    const cell = window.document.createElement("td");
+    const input = createInput("receiptWarranty", "Warranty", "text", item?.warranty ?? "");
+    input.required = false;
+    input.maxLength = 2000;
+    cell.append(input);
+    row.append(cell);
+  }
+  const totalCell = row.insertCell();
+  const runningLabel = window.document.createElement("span");
+  runningLabel.className = "running-total";
+  totalCell.append(runningLabel);
   appendRemoveControl(row, tbody);
+  const controlCell = row.cells[row.cells.length - 1];
+  if (controlCell !== totalCell) {
+    totalCell.append(controlCell.firstChild!);
+    controlCell.remove();
+  }
   tbody.append(row);
   refreshRemoveControls(tbody);
 }
@@ -117,11 +135,28 @@ export default function DocumentLineItemEnhancer({ documentId, documentType, ite
         }
         if (!row.querySelector(".line-item-remove")) appendRemoveControl(row, tbody);
       });
+      const updateRunning = () => {
+        let total = 0;
+        Array.from(tbody.rows).forEach((row) => {
+          const value = (name: string) => Number(row.querySelector<HTMLInputElement>('input[name="' + name + '"]')?.value ?? 0);
+          const amount = Math.round((value("quantity") * value("unitPrice") - value("discount")) * 100) / 100;
+          total += amount + Math.round(amount * value("taxRate")) / 100;
+          const cell = row.cells[5];
+          if (cell) {
+            let label = cell.querySelector(".running-total");
+            if (!label) { label = window.document.createElement("span"); label.className = "running-total"; cell.prepend(label); }
+            label.textContent = total.toFixed(2) + " ";
+          }
+        });
+      };
+      tbody.addEventListener("input", updateRunning);
+      tbody.addEventListener("click", () => queueMicrotask(updateRunning));
       refreshRemoveControls(tbody);
+      updateRunning();
 
       const buttonHost = window.document.createElement("div");
       tableScroll.insertAdjacentElement("afterend", buttonHost);
-      appendAddButton(buttonHost, () => addDocumentRow(tbody));
+      appendAddButton(buttonHost, () => { addDocumentRow(tbody); updateRunning(); });
       return;
     }
 
@@ -144,7 +179,7 @@ export default function DocumentLineItemEnhancer({ documentId, documentType, ite
     table.className = "document-edit-table";
     const header = window.document.createElement("thead");
     const headerRow = window.document.createElement("tr");
-    for (const title of ["Description", "Quantity", `Unit price (${amountInput.closest("label")?.textContent?.match(/\(([^)]+)\)/)?.[1] ?? "currency"})`, "Discount", "Tax rate (%)", "Action"]) {
+    for (const title of ["Description", "Quantity", `Unit price (${amountInput.closest("label")?.textContent?.match(/\(([^)]+)\)/)?.[1] ?? "currency"})`, "Discount", "Tax rate (%)", "Warranty", "Cumulative total"]) {
       const cell = window.document.createElement("th");
       cell.textContent = title;
       headerRow.append(cell);
@@ -165,7 +200,10 @@ export default function DocumentLineItemEnhancer({ documentId, documentType, ite
         const discount = Number(row.querySelector<HTMLInputElement>('input[name="receiptDiscount"]')?.value ?? 0);
         const taxRate = Number(row.querySelector<HTMLInputElement>('input[name="receiptTaxRate"]')?.value ?? 0);
         const lineAmount = Math.round((quantity * unitPrice - discount) * 100) / 100;
-        return sum + lineAmount + Math.round(lineAmount * taxRate) / 100;
+        const next = sum + lineAmount + Math.round(lineAmount * taxRate) / 100;
+        const cell = row.querySelector(".running-total");
+        if (cell) cell.textContent = next.toFixed(2) + " ";
+        return next;
       }, 0);
       amountInput.value = (Math.round(total * 100) / 100).toFixed(2);
     };

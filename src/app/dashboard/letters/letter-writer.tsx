@@ -99,6 +99,7 @@ export default function LetterWriter({ company, draftKey }: { company: Letterhea
   const [content, setContent] = useState("");
   const [downloading, setDownloading] = useState<LetterFormat | null>(null);
   const [message, setMessage] = useState("");
+  const [paper, setPaper] = useState<"A4" | "A2" | "LETTER">("A4");
 
   useEffect(() => {
     const saved = window.localStorage.getItem(draftKey);
@@ -201,7 +202,7 @@ export default function LetterWriter({ company, draftKey }: { company: Letterhea
       const response = await fetch("/api/letters/export", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ content, format }),
+        body: JSON.stringify({ content, format, paper }),
       });
       if (!response.ok) throw new Error("The letter could not be exported. Please try again.");
       const file = await response.blob();
@@ -219,6 +220,7 @@ export default function LetterWriter({ company, draftKey }: { company: Letterhea
   }
 
   return <section className="letter-template-workspace">
+    <label className="letter-tool-select">Page size <select value={paper} onChange={(event) => setPaper(event.target.value as typeof paper)}><option value="A4">A4</option><option value="A2">A2</option><option value="LETTER">Letter</option></select></label>
     <div className="letterhead-sheet">
       <header className="letterhead-preview">
         <div className="letterhead-company-details">
@@ -248,10 +250,15 @@ export default function LetterWriter({ company, draftKey }: { company: Letterhea
         <button type="button" onClick={() => command("outdent")} aria-label="Decrease indent">Outdent</button>
         <button type="button" onClick={() => command("indent")} aria-label="Increase indent">Indent</button>
         <label className="letter-tool-select">Text color <input type="color" onChange={(event) => command("foreColor", event.target.value)} aria-label="Text color" /></label>
-        <label className="letter-tool-select letter-attach">Attach image<input type="file" accept="image/png,image/jpeg,image/gif" multiple onChange={(event) => { void attachFiles(event.target.files); event.currentTarget.value = ""; }} /></label>
         <button type="button" onClick={() => command("undo")} aria-label="Undo">Undo</button>
         <button type="button" onClick={() => command("redo")} aria-label="Redo">Redo</button>
         <span>Paste formatted text from Word, email, or other apps to keep its styling.</span>
+      </div>
+      <div className="letter-image-attachment">
+        <label className="letter-attach-button">Attach image
+          <input type="file" accept="image/png,image/jpeg,image/gif" multiple onChange={(event) => { void attachFiles(event.target.files).catch(() => setMessage("Could not read the image attachment.")); event.currentTarget.value = ""; }} />
+        </label>
+        <span>PNG, JPEG or GIF · up to 1.5 MB per image</span>
       </div>
       <label className="sr-only" htmlFor="letter-body">Write your letter, email, or agreement</label>
       <div id="letter-body" ref={editorRef} className="letter-writing-space" contentEditable suppressContentEditableWarning role="textbox" aria-multiline="true" aria-label="Letter body" spellCheck onInput={updateContent} onPaste={handlePaste} />

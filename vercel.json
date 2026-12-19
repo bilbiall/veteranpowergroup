@@ -1,0 +1,3 @@
+{
+  "buildCommand": "npx prisma db execute --file prisma/migrations/20261219000000_document_introduction_warranty/migration.sql --schema prisma/schema.prisma && npm run build"
+}

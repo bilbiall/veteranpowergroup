@@ -6,6 +6,7 @@ import {
   Document as WordDocument,
   Footer,
   Header,
+  HorizontalPositionRelativeFrom,
   ImageRun,
   Packer,
   Paragraph,
@@ -13,6 +14,8 @@ import {
   TableCell,
   TableRow,
   TextRun,
+  TextWrappingType,
+  VerticalPositionRelativeFrom,
   VerticalAlign,
   WidthType,
 } from "docx";
@@ -56,12 +59,13 @@ const textRunFont = (run: LetterTextRun) => ({
   color: run.color?.replace(/^#/, "").toUpperCase(),
 });
 
-async function createWord(content: string, company: LetterheadCompany) {
+async function createWord(content: string, company: LetterheadCompany, paper: LetterPaper) {
   const formatted = parseLetterHtml(content);
   const contactQr = Uint8Array.from(contactQrBytes()).buffer as ArrayBuffer;
   const body = formatted.length
     ? formatted.map((paragraph) => new Paragraph({
         alignment: wordAlignment(paragraph.alignment),
+        indent: paragraph.indent ? { left: Math.round(paragraph.indent * 20) } : undefined,
         children: paragraph.runs.length ? paragraph.runs.map((run) => run.imageData
           ? new ImageRun({ type: run.imageData.startsWith("data:image/png") ? "png" : run.imageData.startsWith("data:image/gif") ? "gif" : "jpg", data: Buffer.from(run.imageData.split(",")[1], "base64"), transformation: { width: run.imageWidth ?? 300, height: run.imageHeight ?? 150 } })
           : new TextRun(textRunFont(run))) : [new TextRun(" ")],
@@ -75,8 +79,10 @@ async function createWord(content: string, company: LetterheadCompany) {
     ] })],
     borders: { top: { style: "single", size: 4, color: "E4E8E4" }, bottom: { style: "none", size: 0, color: "FFFFFF" }, left: { style: "none", size: 0, color: "FFFFFF" }, right: { style: "none", size: 0, color: "FFFFFF" }, insideHorizontal: { style: "none", size: 0, color: "FFFFFF" }, insideVertical: { style: "none", size: 0, color: "FFFFFF" } },
   })] });
-  const header = new Header({ children: [wordHeader(company), new Paragraph({ border: { bottom: { color: "D5DCD6", space: 1, style: "single", size: 6 } } })] });
-  return Packer.toBuffer(new WordDocument({ sections: [{ headers: { default: header }, footers: { default: footer }, children: body }] }));
+  const watermark = new Paragraph({ children: [new ImageRun({ type: "png", data: Uint8Array.from(readFileSync(path.join(process.cwd(), "public", "veteran-watermark.png"))).buffer as ArrayBuffer, transformation: { width: 520, height: 186 }, floating: { horizontalPosition: { relative: HorizontalPositionRelativeFrom.PAGE, offset: 1302000 }, verticalPosition: { relative: VerticalPositionRelativeFrom.PAGE, offset: 4458000 }, behindDocument: true, allowOverlap: true, wrap: { type: TextWrappingType.NONE } } })] });
+  const header = new Header({ children: [wordHeader(company), new Paragraph({ border: { bottom: { color: "D5DCD6", space: 1, style: "single", size: 6 } } }), watermark] });
+  const size = paper === "LETTER" ? { width: 12240, height: 15840 } : paper === "A2" ? { width: 23811, height: 33676 } : { width: 11906, height: 16838 };
+  return Packer.toBuffer(new WordDocument({ sections: [{ properties: { page: { size } }, headers: { default: header }, footers: { default: footer }, children: body }] }));
 }
 
 function pdfFont(run: LetterTextRun) {
@@ -100,41 +106,49 @@ function pdfFont(run: LetterTextRun) {
   return "Helvetica";
 }
 
-async function createPdf(content: string, company: LetterheadCompany) {
+export type LetterPaper = "A4" | "A2" | "LETTER";
+async function createPdf(content: string, company: LetterheadCompany, paper: LetterPaper) {
   const qrBytes = contactQrBytes();
   return new Promise<Buffer>((resolve, reject) => {
-    const pdf = new PDFDocument({ size: "A4", margins: { top: 145, bottom: 86, left: 48, right: 48 }, bufferPages: true, info: { Title: "Letter", Author: company.name } });
+    const pdf = new PDFDocument({ size: paper, margins: { top: 145, bottom: 86, left: 48, right: 48 }, bufferPages: true, info: { Title: "Letter", Author: company.name } });
     const chunks: Buffer[] = [];
     pdf.on("data", (chunk: Buffer) => chunks.push(chunk));
     pdf.on("end", () => resolve(Buffer.concat(chunks)));
     pdf.on("error", reject);
 
     const left = 48;
-    const right = 547;
+    const right = pdf.page.width - 48;
     const drawContinuationHeader = () => {
       pdf.fillColor("#24433a").font("Helvetica-Bold").fontSize(11).text(company.name, left, 38, { width: 300 });
-      pdf.image(companyLogoBytes(), 392, 30, { fit: [150, 54], align: "center", valign: "center" });
+      pdf.image(companyLogoBytes(), right - 150, 30, { fit: [150, 54], align: "center", valign: "center" });
       pdf.font("Helvetica").fontSize(9).fillColor("#68716c");
       for (const detail of companyDetails(company)) pdf.text(detail, left, undefined, { width: 320 });
       const ruleY = Math.max(pdf.y + 12, 105);
       pdf.save().strokeColor("#d5dcd6").lineWidth(0.8).moveTo(left, ruleY).lineTo(right, ruleY).stroke().restore();
       pdf.y = 145;
     };
+    const watermark = readFileSync(path.join(process.cwd(), "public", "veteran-watermark.png"));
+    const drawWatermark = () => {
+      const width = Math.min(463, pdf.page.width * 0.8);
+      pdf.save().image(watermark, (pdf.page.width - width) / 2, (pdf.page.height - width * 186 / 520) / 2, { width }).restore();
+    };
+    drawWatermark();
+    pdf.on("pageAdded", () => { drawWatermark(); drawContinuationHeader(); });
     drawContinuationHeader();
     const drawFooter = (page: number, total: number) => {
-      const footerY = 756;
+      const footerY = pdf.page.height - 86;
       const bottomMargin = pdf.page.margins.bottom;
       pdf.page.margins.bottom = 0;
       pdf.save().strokeColor("#e4e8e4").lineWidth(0.6).moveTo(left, footerY).lineTo(right, footerY).stroke().restore();
       pdf.image(qrBytes, left, footerY + 3, { fit: [42, 42] });
       pdf.fillColor("#68716c").font("Helvetica").fontSize(8).text("Scan to contact us", left + 50, footerY + 18, { width: 130, lineBreak: false });
       pdf.font("Helvetica").fontSize(7).text(documentFooterText, left, footerY + 52, { width: right - left, height: 18, lineBreak: false });
-      pdf.font("Helvetica").fontSize(8).text(`Page ${page} of ${total}`, left, 828, { width: right - left, align: "center", lineBreak: false });
+      pdf.font("Helvetica").fontSize(8).text(`Page ${page} of ${total}`, left, pdf.page.height - 14, { width: right - left, align: "center", lineBreak: false });
       pdf.page.margins.bottom = bottomMargin;
     };
     pdf.y = 145;
     const paragraphs = parseLetterHtml(content);
-    const body = paragraphs.length ? paragraphs : Array.from({ length: 22 }, () => ({ runs: [], alignment: "left" as const }));
+    const body = paragraphs.length ? paragraphs : Array.from({ length: 22 }, () => ({ runs: [], alignment: "left" as const, indent: 0 }));
     for (const paragraph of body) {
       const runs = paragraph.runs.length ? paragraph.runs : [{ text: " " }];
       runs.forEach((run, index) => {
@@ -144,21 +158,21 @@ async function createPdf(content: string, company: LetterheadCompany) {
           return;
         }
         pdf.font(pdfFont(run)).fontSize(run.fontSize ?? 11).fillColor(run.color ?? "#202a27");
-        pdf.text(run.text, left, pdf.y, { width: right - left, lineGap: 7, continued: index < runs.length - 1, align: paragraph.alignment });
+        const indent = paragraph.indent ?? 0;
+        pdf.text(run.text, left + indent, pdf.y, { width: right - left - indent, lineGap: 7, continued: index < runs.length - 1, align: paragraph.alignment });
       });
       pdf.moveDown(0.6);
     }
     const pages = pdf.bufferedPageRange();
     for (let page = 0; page < pages.count; page += 1) {
       pdf.switchToPage(page);
-      drawContinuationHeader();
       drawFooter(page + 1, pages.count);
     }
     pdf.end();
   });
 }
 
-export function buildLetterheadExport(content: string, format: LetterheadFormat, company: LetterheadCompany) {
-  if (format === "docx") return createWord(content, company);
-  return createPdf(content, company);
+export function buildLetterheadExport(content: string, format: LetterheadFormat, company: LetterheadCompany, paper: LetterPaper = "A4") {
+  if (format === "docx") return createWord(content, company, paper);
+  return createPdf(content, company, paper);
 }
