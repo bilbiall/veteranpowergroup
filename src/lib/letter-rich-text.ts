@@ -125,6 +125,11 @@ export function parseLetterHtml(html: string): LetterParagraph[] {
   const currentAlignment = () => [...stack].reverse().find((entry) => blockTags.has(entry.tag))?.alignment ?? "left";
   const flush = (allowBlank = false) => {
     const indent = stack.reduce((total, entry) => total + (entry.indent ?? 0), 0);
+    const line = runs.map((run) => run.text).join("").replace(/&(?:eth|ETH|#(?:208|240|272|273)|#x(?:d0|f0|110|111));/gi, "Ð");
+    if (!runs.some((run) => run.imageData) && /^[\s\u00a0\u200b-\u200f\ufeff\u00d0\u00f0\u0110\u0111\u00c3\ufffd]*$/u.test(line) && /[\u00d0\u00f0\u0110\u0111\u00c3\ufffd]/u.test(line)) {
+      runs = [];
+      return;
+    }
     if (runs.length || allowBlank) paragraphs.push({ runs, alignment: currentAlignment(), ...(indent ? { indent } : {}) });
     runs = [];
   };
@@ -164,7 +169,6 @@ export function parseLetterHtml(html: string): LetterParagraph[] {
     }
     if (skipped) continue;
     const text = decodeEntities(token);
-    if (/^[\s\u00d0\u00c3\ufffd]*$/.test(text) && /[\u00d0\u00c3\ufffd]/.test(text)) continue;
     mergeRuns(runs, text, currentStyle());
   }
   if (runs.length) flush();
