@@ -65,6 +65,10 @@ function cleanHtmlNode(node: Node, target: Document): Node | null {
 
 function sanitizeHtml(html: string) {
   const source = new DOMParser().parseFromString(html, "text/html");
+  for (const block of Array.from(source.body.querySelectorAll("p, div, li")).reverse()) {
+    const text = (block.textContent ?? "").replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\ufeff]/gu, "").trim();
+    if (!block.querySelector("img") && /^(?:[DÐðĐđÃ\ufffd]\s*)+$/u.test(text)) block.remove();
+  }
   const output = document.implementation.createHTMLDocument("");
   const fragment = output.createDocumentFragment();
   for (const child of Array.from(source.body.childNodes)) {
