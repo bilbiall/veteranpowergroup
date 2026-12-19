@@ -104,14 +104,22 @@ async function createWordDocument(document: ExportDocument) {
     ...(company?.taxInformation ? [new Paragraph(`Tax information: ${company.taxInformation}`)] : []),
     new Paragraph({ text: documentTitle(document), heading: HeadingLevel.HEADING_2, spacing: { before: 280, after: 100 } }),
     new Paragraph({ text: documentDateSummary(document) }),
+    ...(document.type === "QUOTATION" ? [new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, rows: [new TableRow({ children: [
+      new TableCell({ children: [
+        new Paragraph({ text: "Bill to", heading: HeadingLevel.HEADING_3 }),
+        new Paragraph({ children: [new TextRun({ text: document.customer.name, bold: true })] }),
+        ...[document.customer.company, document.customer.address, document.customer.email, document.customer.phone].filter(Boolean).map((value) => new Paragraph(value!)),
+      ] }),
+      new TableCell({ children: [new Paragraph({ text: `Prepared By: ${document.preparedBy ?? ""}`, alignment: AlignmentType.RIGHT })] }),
+    ] })], borders: { top: { style: BorderStyle.NONE }, bottom: { style: BorderStyle.NONE }, left: { style: BorderStyle.NONE }, right: { style: BorderStyle.NONE }, insideHorizontal: { style: BorderStyle.NONE }, insideVertical: { style: BorderStyle.NONE } } })] : [
     new Paragraph({ text: "Bill to", heading: HeadingLevel.HEADING_3, spacing: { before: 240, after: 80 } }),
     new Paragraph({ children: [new TextRun({ text: document.customer.name, bold: true })] }),
     ...(document.customer.company ? [new Paragraph(document.customer.company)] : []),
     ...([document.customer.address, document.customer.email, document.customer.phone].filter(Boolean).map((value) => new Paragraph(value!))),
+    ]),
     ...relatedDocumentLines(document).map((line) => new Paragraph(line)),
     ...(document.type === "QUOTATION" ? [
       ...parseLetterHtml(document.quoteBody ?? "").map((paragraph) => new Paragraph({ alignment: ({ left: AlignmentType.LEFT, center: AlignmentType.CENTER, right: AlignmentType.RIGHT, justify: AlignmentType.JUSTIFIED })[paragraph.alignment], indent: { left: 240 + (paragraph.indent ?? 0) * 20 }, children: paragraph.runs.map((run) => run.imageData ? new ImageRun({ type: run.imageData.startsWith("data:image/png") ? "png" : run.imageData.startsWith("data:image/gif") ? "gif" : "jpg", data: Buffer.from(run.imageData.split(",")[1], "base64"), transformation: { width: run.imageWidth ?? 300, height: run.imageHeight ?? 150 } }) : new TextRun({ text: run.text, bold: run.bold, italics: run.italic, underline: run.underline ? {} : undefined, font: run.fontFamily, size: run.fontSize ? Math.round(run.fontSize * 2) : undefined, color: run.color?.replace(/^#/, "") })) })),
-      new Paragraph({ text: `Prepared By: ${document.preparedBy ?? ""}`, alignment: AlignmentType.RIGHT }),
     ] : []),
     new Paragraph({ text: "Items", heading: HeadingLevel.HEADING_3, spacing: { before: 260, after: 100 } }),
     new Table({
@@ -276,10 +284,18 @@ async function createPdf(document: ExportDocument) {
     pdf.image(companyLogoBytes(), 367, 38, { fit: [180, 65], align: "center", valign: "center" });
     pdf.moveDown(1.6).fillColor("#202a27").font("Helvetica-Bold").fontSize(17).text(documentTitle(document));
     pdf.moveDown(0.5).font("Helvetica").fontSize(10).fillColor("#68716c").text(documentDateSummary(document));
-    pdf.moveDown(1.4).fillColor("#202a27").font("Helvetica-Bold").fontSize(11).text("Bill to");
+    pdf.moveDown(1.4);
+    const customerTop = pdf.y;
+    pdf.fillColor("#202a27").font("Helvetica-Bold").fontSize(11).text("Bill to", left, customerTop, { width: document.type === "QUOTATION" ? (right - left) * 0.58 : right - left });
     pdf.font("Helvetica-Bold").fontSize(10).text(document.customer.name);
     if (document.customer.company) pdf.font("Helvetica").text(document.customer.company);
     for (const detail of [document.customer.address, document.customer.email, document.customer.phone]) if (detail) pdf.text(detail);
+    if (document.type === "QUOTATION") {
+      const customerBottom = pdf.y;
+      pdf.font("Helvetica-Bold").fontSize(10).text(`Prepared By: ${document.preparedBy ?? ""}`, left + (right - left) * 0.6, customerTop, { width: (right - left) * 0.4, align: "right" });
+      pdf.y = Math.max(customerBottom, pdf.y);
+      pdf.x = left;
+    }
     relatedDocumentLines(document).forEach((line) => pdf.text(line));
     pdf.moveDown(1.2);
     if (document.type === "QUOTATION") {
@@ -296,7 +312,6 @@ async function createPdf(document: ExportDocument) {
         }
         pdf.moveDown(0.3);
       }
-      pdf.font("Helvetica-Bold").fontSize(10).text(`Prepared By: ${document.preparedBy ?? ""}`, left, pdf.y, { width: right - left, align: "right" });
       pdf.moveDown(0.8);
     }
 

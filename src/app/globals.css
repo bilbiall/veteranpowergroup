@@ -162,6 +162,8 @@ td { color: var(--ink); }
 .preview-customer .eyebrow { margin: 0 0 4px; }
 .preview-customer strong { font-size: 13px; }
 .preview-customer span { color: var(--muted); font-size: 11px; }
+.preview-customer-row { display: flex; justify-content: space-between; align-items: start; gap: 16px; }
+.preview-prepared-by { margin-top: 26px; text-align: right; font-size: 12px; }
 .preview-table { min-width: 620px; }
 .document-totals { margin: 20px 0 0 auto; max-width: 280px; }
 .document-totals > div { display: flex; justify-content: space-between; padding: 7px 0; }

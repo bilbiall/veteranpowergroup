@@ -164,6 +164,7 @@ export function parseLetterHtml(html: string): LetterParagraph[] {
     }
     if (skipped) continue;
     const text = decodeEntities(token);
+    if (/^[\s\u00d0\u00c3\ufffd]*$/.test(text) && /[\u00d0\u00c3\ufffd]/.test(text)) continue;
     mergeRuns(runs, text, currentStyle());
   }
   if (runs.length) flush();
