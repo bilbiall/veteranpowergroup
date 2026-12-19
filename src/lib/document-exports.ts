@@ -300,16 +300,21 @@ async function createPdf(document: ExportDocument) {
     pdf.moveDown(1.2);
     if (document.type === "QUOTATION") {
       for (const paragraph of parseLetterHtml(document.quoteBody ?? "")) {
-        for (const run of paragraph.runs) {
+        const runs = paragraph.runs.map((run) => ({ ...run, text: run.text.replace(/[\u0000-\u001f\u007f-\u009f\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/gu, " ").replace(/\s+/g, " ") })).filter((run) => run.imageData || run.text.length);
+        let started = false;
+        const indent = paragraph.indent ?? 0;
+        for (const [index, run] of runs.entries()) {
           if (run.imageData) {
-            try { pdf.image(Buffer.from(run.imageData.split(",")[1], "base64"), left + 12, pdf.y, { fit: [300, 180] }); pdf.moveDown(3); } catch { /* Unsupported image format */ }
+            try { pdf.image(Buffer.from(run.imageData.split(",")[1], "base64"), left + indent, pdf.y, { fit: [300, 180] }); pdf.moveDown(3); } catch { /* Unsupported image format */ }
+            started = false;
           } else {
             const family = /times|georgia|cambria/i.test(run.fontFamily ?? "") ? "Times" : "Helvetica";
             const font = family === "Times" ? (run.bold ? run.italic ? "Times-BoldItalic" : "Times-Bold" : run.italic ? "Times-Italic" : "Times-Roman") : (run.bold ? run.italic ? "Helvetica-BoldOblique" : "Helvetica-Bold" : run.italic ? "Helvetica-Oblique" : "Helvetica");
-            const indent = 12 + (paragraph.indent ?? 0);
-            const printableText = run.text.replace(/[\u0000-\u001f\u007f-\u009f\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/gu, " ").replace(/\s+/g, " ");
-            if (!printableText.trim()) continue;
-            pdf.font(font).fontSize(run.fontSize ?? 10).fillColor(run.color ?? "#202a27").text(printableText, left + indent, pdf.y, { width: right - left - indent, align: paragraph.alignment, underline: run.underline });
+            pdf.font(font).fontSize(run.fontSize ?? 10).fillColor(run.color ?? "#202a27");
+            const options = { width: right - left - indent, align: paragraph.alignment, underline: run.underline, continued: index < runs.length - 1 && !runs[index + 1].imageData };
+            if (started) pdf.text(run.text, options);
+            else pdf.text(run.text, left + indent, pdf.y, options);
+            started = options.continued;
           }
         }
         pdf.moveDown(0.3);
