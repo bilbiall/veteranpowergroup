@@ -738,6 +738,8 @@ form[aria-busy="true"] button[type="submit"] { cursor: wait; opacity: .72; }
 .quotation-introduction { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 20px; margin: 16px 0; }
 .quotation-introduction > strong { text-align: right; font-size: 12px; padding-top: 12px; }
 .quotation-introduction > label { min-width: 180px; }
+.document-list-sorts { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin: 12px 0; font-size: 13px; }
+.document-list-sorts [aria-current="true"] { font-weight: 700; text-decoration: underline; }
 .quotation-writing-space { min-height: 110px; padding: 14px 0 14px 16px; overflow-wrap: anywhere; white-space: pre-wrap; outline-offset: 3px; }
 .quotation-body { padding-left: 16px; overflow-wrap: anywhere; }
 .rich-text-editor { min-width: 0; }
