@@ -94,6 +94,9 @@ function readAlignment(tag: string, attributes: Record<string, string>, inherite
 }
 
 function mergeRuns(runs: LetterTextRun[], text: string, style: InlineStyle) {
+  // Browser editors may insert invisible caret and line-break markers. Standard
+  // PDF fonts can paint these as visible glyphs, so normalize before rendering.
+  text = text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/gu, "").replace(/\u00a0/g, " ");
   if (!text) return;
   const previous = runs.at(-1);
   const normalized = {
