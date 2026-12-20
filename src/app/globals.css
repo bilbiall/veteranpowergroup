@@ -749,6 +749,6 @@ form[aria-busy="true"] button[type="submit"] { cursor: wait; opacity: .72; }
 @media print {
   .preview-table thead { display: table-header-group; }
   .preview-table tr { break-inside: avoid; }
-  .preview-table tbody tr:nth-last-child(-n+2) { break-after: avoid; }
-  .document-totals { break-before: avoid; break-inside: avoid; }
+
+  .document-totals { break-inside: avoid; }
 }

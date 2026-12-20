@@ -85,15 +85,15 @@ async function createWordDocument(document: ExportDocument) {
   const company = document.company.profile;
   const companyContact = [company?.email, company?.phone].filter((value): value is string => Boolean(value));
   const rows = [
-    new TableRow({ tableHeader: true, children: ["Description", "Qty", `Unit price (${document.currency})`, `Discount (${document.currency})`, `Tax (${document.currency})`, "Total", document.type === "RECEIPT" ? "Warranty" : "Cumulative total"].map((value) => wordCell(value, true)) }),
-    ...document.items.map((item, index) => new TableRow({ cantSplit: true, children: [
+    new TableRow({ tableHeader: true, children: ["Description", "Qty", `Unit price (${document.currency})`, `Discount (${document.currency})`, `Tax (${document.currency})`, "Total", ...(document.type === "RECEIPT" ? ["Warranty"] : [])].map((value) => wordCell(value, true)) }),
+    ...document.items.map((item) => new TableRow({ cantSplit: true, children: [
       wordCell(item.description),
       wordCell(formatDocumentNumber(item.quantity)),
       wordCell(formatDocumentCurrency(item.unitPrice, document.currency)),
       wordCell(formatDocumentCurrency(item.discount, document.currency)),
       wordCell(formatDocumentCurrency(item.taxAmount, document.currency)),
       wordCell(formatDocumentCurrency(item.total, document.currency)),
-      wordCell(document.type === "RECEIPT" ? item.warranty ?? "" : formatDocumentCurrency(document.items.slice(0, index + 1).reduce((sum, row) => sum + row.total, 0), document.currency)),
+      ...(document.type === "RECEIPT" ? [wordCell(item.warranty ?? "")] : []),
     ] })),
   ];
   const section = [
@@ -263,7 +263,9 @@ async function createPdf(document: ExportDocument) {
 
     const left = 48;
     const right = 547;
-    const pageBottom = 717;
+    // Leave a small clearance above the footer while using 95% of the
+    // continuation page's usable header-to-footer area.
+    const pageBottom = 92 + (736 - 92) * 0.95;
     const drawContinuationHeader = () => {
       pdf.image(companyLogoBytes(), 397, 34, { fit: [150, 54], align: "center", valign: "center" });
       pdf.fillColor("#24433a").font("Helvetica-Bold").fontSize(11).text(document.company.profile?.name ?? "Company details to be confirmed", left, 43);
@@ -324,13 +326,13 @@ async function createPdf(document: ExportDocument) {
 
     const tableWidth = right - left;
     const columns = [
-      { title: "DESCRIPTION", x: left, width: 143, align: "left" as const },
-      { title: "QTY", x: 191, width: 36, align: "right" as const },
-      { title: `UNIT (${document.currency})`, x: 227, width: 61, align: "right" as const },
-      { title: "DISCOUNT", x: 288, width: 61, align: "right" as const },
-      { title: "TAX", x: 349, width: 50, align: "right" as const },
-      { title: "TOTAL", x: 399, width: 65, align: "right" as const },
-      { title: document.type === "RECEIPT" ? "WARRANTY" : "CUM. TOTAL", x: 464, width: right - 464, align: "right" as const },
+      { title: "DESCRIPTION", x: left, width: document.type === "RECEIPT" ? 135 : 180, align: "left" as const },
+      { title: "QTY", x: document.type === "RECEIPT" ? 183 : 228, width: 40, align: "right" as const },
+      { title: `UNIT (${document.currency})`, x: document.type === "RECEIPT" ? 223 : 268, width: document.type === "RECEIPT" ? 65 : 75, align: "right" as const },
+      { title: "DISCOUNT", x: document.type === "RECEIPT" ? 288 : 343, width: document.type === "RECEIPT" ? 60 : 70, align: "right" as const },
+      { title: "TAX", x: document.type === "RECEIPT" ? 348 : 413, width: document.type === "RECEIPT" ? 50 : 65, align: "right" as const },
+      { title: "TOTAL", x: document.type === "RECEIPT" ? 398 : 478, width: document.type === "RECEIPT" ? 65 : right - 478, align: "right" as const },
+      ...(document.type === "RECEIPT" ? [{ title: "WARRANTY", x: 463, width: right - 463, align: "left" as const }] : []),
     ];
     const columnEdges = [left, ...columns.slice(1).map((column) => column.x), right];
     const drawGrid = (y: number, height: number) => {
@@ -353,11 +355,9 @@ async function createPdf(document: ExportDocument) {
       const item = document.items[index];
       pdf.font("Helvetica").fontSize(9);
       const descriptionHeight = pdf.heightOfString(item.description, { width: columns[0].width - 12 });
-      const warrantyHeight = document.type === "RECEIPT" ? pdf.heightOfString(item.warranty ?? "", { width: columns[6].width - 10 }) : 0;
+      const warrantyHeight = document.type === "RECEIPT" ? pdf.heightOfString(item.warranty ?? "", { width: Math.max(14, columns[6].width - 10) }) : 0;
       const rowHeight = Math.max(28, descriptionHeight + 12, warrantyHeight + 12);
-      const remainingRows = document.items.length - index;
-      const reserve = remainingRows <= 2 ? 145 + (remainingRows - 1) * 28 : 0;
-      if (pdf.y + rowHeight + reserve > pageBottom) {
+      if (pdf.y + rowHeight > pageBottom) {
         pdf.addPage();
         drawHeader();
       }
@@ -370,7 +370,7 @@ async function createPdf(document: ExportDocument) {
         formatDocumentNumber(item.discount),
         formatDocumentNumber(item.taxAmount),
         formatDocumentNumber(item.total),
-        document.type === "RECEIPT" ? item.warranty ?? "" : formatDocumentNumber(document.items.slice(0, index + 1).reduce((sum, row) => sum + row.total, 0)),
+        ...(document.type === "RECEIPT" ? [item.warranty ?? ""] : []),
       ];
       columns.forEach((column, columnIndex) => pdf.text(values[columnIndex], column.x + 5, y + 6, { width: column.width - 10, align: column.align }));
       drawGrid(y, rowHeight);

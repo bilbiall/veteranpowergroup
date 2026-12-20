@@ -145,7 +145,7 @@ export default function DocumentLineItemEnhancer({ documentId, documentType, ite
           if (cell) {
             let label = cell.querySelector(".running-total");
             if (!label) { label = window.document.createElement("span"); label.className = "running-total"; cell.prepend(label); }
-            label.textContent = total.toFixed(2) + " ";
+            label.textContent = "";
           }
         });
       };
@@ -179,7 +179,7 @@ export default function DocumentLineItemEnhancer({ documentId, documentType, ite
     table.className = "document-edit-table";
     const header = window.document.createElement("thead");
     const headerRow = window.document.createElement("tr");
-    for (const title of ["Description", "Quantity", `Unit price (${amountInput.closest("label")?.textContent?.match(/\(([^)]+)\)/)?.[1] ?? "currency"})`, "Discount", "Tax rate (%)", "Warranty", "Cumulative total"]) {
+    for (const title of ["Description", "Quantity", `Unit price (${amountInput.closest("label")?.textContent?.match(/\(([^)]+)\)/)?.[1] ?? "currency"})`, "Discount", "Tax rate (%)", "Warranty", "Action"]) {
       const cell = window.document.createElement("th");
       cell.textContent = title;
       headerRow.append(cell);
@@ -202,7 +202,7 @@ export default function DocumentLineItemEnhancer({ documentId, documentType, ite
         const lineAmount = Math.round((quantity * unitPrice - discount) * 100) / 100;
         const next = sum + lineAmount + Math.round(lineAmount * taxRate) / 100;
         const cell = row.querySelector(".running-total");
-        if (cell) cell.textContent = next.toFixed(2) + " ";
+        if (cell) cell.textContent = "";
         return next;
       }, 0);
       amountInput.value = (Math.round(total * 100) / 100).toFixed(2);
